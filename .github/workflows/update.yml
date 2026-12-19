@@ -5,9 +5,13 @@ on:
     # 毎週金曜 21:00 JST（金曜 18 時の投稿を拾えるように）。cron は UTC
     - cron: "0 12 * * 5"
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: update-map
@@ -15,6 +19,8 @@ concurrency:
 
 jobs:
   update:
+    # 手動 push 時はデータ更新せずデプロイだけ行う
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +31,6 @@ jobs:
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
       - run: python scripts/build_places.py
-      # push すると Cloudflare Pages が自動でデプロイする
       - name: commit
         run: |
           git config user.name "github-actions[bot]"
@@ -33,3 +38,22 @@ jobs:
           git add data docs/places.json
           git diff --cached --quiet || git commit -m "Update map data"
           git push
+
+  deploy:
+    needs: update
+    # update がスキップされた（push 時）場合もデプロイする
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main # update ジョブで push した最新のコミットを使う
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4

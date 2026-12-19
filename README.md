@@ -39,8 +39,15 @@ python -m http.server 8000 -d docs                     # http://localhost:8000
 
 ## 公開と自動更新
 
-- 公開: Cloudflare Pages（GitHub 連携、ビルドコマンドなし、出力ディレクトリ `docs`）
-- 更新: `.github/workflows/update.yml` が毎週金曜 21:00 JST に動画を取得して `places.json` を更新し push する。
-  push をきっかけに Cloudflare Pages が自動デプロイする
-- リポジトリの Secrets に `YOUTUBE_API_KEY` を登録しておくこと
-- 手動で更新したいときは GitHub の Actions タブから `update-map` を Run workflow
+公開先: https://emudome.github.io/solomeshi-map/
+
+`.github/workflows/update.yml` が以下を行う。
+
+- 毎週金曜 21:00 JST に動画を取得して `places.json` を更新・コミットし、GitHub Pages にデプロイ
+- `main` への push 時はデプロイのみ
+- 手動で更新したいときは Actions タブから `update-map` を Run workflow
+
+設定:
+
+- Settings → Pages → Source を「GitHub Actions」にする
+- Settings → Secrets and variables → Actions に `YOUTUBE_API_KEY` を登録
