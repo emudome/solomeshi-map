@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ソロめしマップ</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>ソロめしマップ</h1>
+    <p class="sub">YouTube「<a href="https://www.youtube.com/channel/UC-Cwu5UTRn6bFvaC0GK0hTA" target="_blank" rel="noopener">ソロめしTV</a>」で紹介されたお店（非公式）</p>
+  </header>
+  <div class="layout">
+    <aside>
+      <div class="controls">
+        <div class="row">
+          <input id="search" type="search" placeholder="店名・キーワードで検索">
+          <select id="area"></select>
+        </div>
+        <div id="genres" class="chips"></div>
+        <div class="count"><span id="count"></span> 件</div>
+      </div>
+      <ul id="list"></ul>
+    </aside>
+    <main id="map"></main>
+  </div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
