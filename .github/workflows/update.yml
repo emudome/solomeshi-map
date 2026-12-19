@@ -5,6 +5,11 @@ on:
     # 毎週金曜 21:00 JST（金曜 18 時の投稿を拾えるように）。cron は UTC
     - cron: "0 12 * * 5"
   workflow_dispatch:
+    inputs:
+      full:
+        description: "全動画を取り直す（過去の動画の説明文の修正も取り込む）"
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -30,6 +35,7 @@ jobs:
       - run: python scripts/fetch_videos.py
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          FULL_REFRESH: ${{ inputs.full && '1' || '' }}
       - run: python scripts/build_places.py
       - name: commit
         run: |

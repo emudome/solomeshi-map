@@ -1,7 +1,9 @@
 """ソロめしTV の動画一覧を取得して data/videos.json に保存する。
 
-環境変数 YOUTUBE_API_KEY があれば YouTube Data API で全動画を取得し、
-無ければ RSS フィード（最新15件のみ）で取得する。
+環境変数 YOUTUBE_API_KEY があれば YouTube Data API で、無ければ RSS フィード（最新15件のみ）で取得する。
+
+API では新しい順に取得し、取得済みの動画が出てきたページで打ち切る（差分取得）。
+過去の動画の説明文の修正も取り込みたい時は --full（または環境変数 FULL_REFRESH=1）で全件取得する。
 """
 import json
 import os
@@ -21,7 +23,7 @@ def get_json(url):
         return json.load(res)
 
 
-def fetch_via_api(key):
+def fetch_via_api(key, known_ids, full):
     # チャンネルのアップロード再生リスト ID は "UC" を "UU" に置き換えたもの
     playlist_id = "UU" + CHANNEL_ID[2:]
     videos = []
@@ -54,6 +56,8 @@ def fetch_via_api(key):
         print(f"  {len(videos)} 件取得", file=sys.stderr)
         if not page_token:
             return videos
+        if not full and any(v["id"] in known_ids for v in videos):
+            return videos
 
 
 def fetch_via_rss():
@@ -80,17 +84,25 @@ def fetch_via_rss():
 
 def main():
     key = os.environ.get("YOUTUBE_API_KEY")
+    full = "--full" in sys.argv or os.environ.get("FULL_REFRESH") == "1"
+
+    existing = {}
+    if OUT.exists():
+        existing = {v["id"]: v for v in json.loads(OUT.read_text(encoding="utf-8"))}
+
     if key:
-        print("YouTube Data API で取得します", file=sys.stderr)
-        videos = fetch_via_api(key)
+        print(f"YouTube Data API で{'全件' if full else '差分'}取得します", file=sys.stderr)
+        videos = fetch_via_api(key, existing.keys(), full)
     else:
         print("YOUTUBE_API_KEY が無いため RSS（最新15件）で取得します", file=sys.stderr)
         videos = fetch_via_rss()
 
-    # 既存データとマージ（RSS で取得した場合も過去分を消さない）
-    existing = {}
-    if OUT.exists():
-        existing = {v["id"]: v for v in json.loads(OUT.read_text(encoding="utf-8"))}
+    new = [v for v in videos if v["id"] not in existing]
+    print(f"新しい動画: {len(new)} 件", file=sys.stderr)
+    for v in new:
+        print(f"  {v['published'][:10]} {v['title']}", file=sys.stderr)
+
+    # 既存データとマージ（取得していない過去分は残す）
     for v in videos:
         existing[v["id"]] = v
     merged = sorted(existing.values(), key=lambda v: v["published"], reverse=True)
