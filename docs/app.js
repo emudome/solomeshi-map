@@ -20,10 +20,30 @@ const esc = (s) =>
 const color = (p) => GENRE_COLORS[p.genres[0]] || GENRE_COLORS["その他"];
 
 const config = window.SOLOMESHI_CONFIG || {};
-const state = { places: [], selected: new Set(), query: "", area: "" };
+const state = { places: [], selected: new Set(), query: "", area: "", openOnly: false };
 const ytUrl = (v) => `https://www.youtube.com/watch?v=${v.id}`;
 const gmapUrl = (p) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.name} ${p.address || ""}`)}`;
+
+// 営業中かどうか。営業時間が解釈できなかった店は null
+function isOpen(p) {
+  const s = p.schedule;
+  if (!s) return null;
+  const nthClosed = (t) =>
+    (s.nth || []).some(([d, ns]) => d === t.getUTCDay() && ns.includes(Math.ceil(t.getUTCDate() / 7)));
+  const openAt = (t, min) => !nthClosed(t) && s.week[t.getUTCDay()].some(([a, b]) => a <= min && min < b);
+  // 日本時間（夏時間なし）を UTC のメソッドで扱う
+  const now = new Date(Date.now() + 9 * 3600e3);
+  const min = now.getUTCHours() * 60 + now.getUTCMinutes();
+  // 前日の深夜営業（例: 21:00~25:30）も見る
+  return openAt(now, min) || openAt(new Date(now - 864e5), min + 24 * 60);
+}
+
+function openBadge(p) {
+  const open = isOpen(p);
+  if (open === null) return "";
+  return open ? `<span class="badge open">営業中</span>` : `<span class="badge closed">営業時間外</span>`;
+}
 
 let map;
 let infoWindow;
@@ -72,6 +92,7 @@ function popupHtml(p) {
     ["電話", p.phone],
     ["営業", p.hours],
     ["定休", p.holiday],
+    ["", p.schedule ? "※営業状況は動画公開時点の情報からの推定です" : ""],
   ]
     .filter(([, v]) => v)
     .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`)
@@ -96,7 +117,7 @@ function popupHtml(p) {
     <a href="${ytUrl(latest)}" target="_blank" rel="noopener"><img src="${esc(latest.thumbnail)}" alt=""></a>
     <h3>${esc(p.name)}</h3>
     <div class="meta">${esc(p.area)} ・ ${esc(latest.published)} 公開</div>
-    <div class="tags">${tags}</div>
+    <div class="tags">${openBadge(p)}${tags}</div>
     <div class="vtitle">${esc(latest.title)}</div>
     ${latest.summary ? `<div class="summary">${esc(latest.summary)}</div>` : ""}
     <dl>${rows}</dl>
@@ -105,9 +126,11 @@ function popupHtml(p) {
   </div>`;
 }
 
-function matches(p) {
-  if (state.selected.size && !p.genres.some((g) => state.selected.has(g))) return false;
+// ignoreGenre: ジャンル以外の条件だけで判定する（ジャンルごとの件数表示用）
+function matches(p, ignoreGenre = false) {
+  if (!ignoreGenre && state.selected.size && !p.genres.some((g) => state.selected.has(g))) return false;
   if (state.area && p.area !== state.area) return false;
+  if (state.openOnly && isOpen(p) !== true) return false;
   if (state.query) {
     const hay = [p.name, p.area, p.address, ...p.genres, ...p.videos.flatMap((v) => [v.title, v.summary])]
       .join(" ")
@@ -118,21 +141,27 @@ function matches(p) {
 }
 
 function renderChips() {
+  // 件数は地域・検索・営業中の絞り込みを反映する。0件のジャンルもボタンの位置がずれないよう薄く残す
+  const exists = new Set(state.places.flatMap((p) => p.genres));
   const counts = {};
-  state.places.forEach((p) => p.genres.forEach((g) => (counts[g] = (counts[g] || 0) + 1)));
+  state.places
+    .filter((p) => matches(p, true))
+    .forEach((p) => p.genres.forEach((g) => (counts[g] = (counts[g] || 0) + 1)));
   const el = document.getElementById("genres");
   el.innerHTML = Object.keys(GENRE_COLORS)
-    .filter((g) => counts[g])
-    .map(
-      (g) => `<button class="chip${state.selected.has(g) ? " on" : ""}" data-genre="${esc(g)}">
-        <span class="dot" style="background:${GENRE_COLORS[g]}"></span>${esc(g)}<span class="n">${counts[g]}</span>
-      </button>`
-    )
+    .filter((g) => exists.has(g))
+    .map((g) => {
+      const cls = ["chip", state.selected.has(g) && "on", !counts[g] && "empty"].filter(Boolean).join(" ");
+      return `<button class="${cls}" data-genre="${esc(g)}">
+        <span class="dot" style="background:${GENRE_COLORS[g]}"></span>${esc(g)}<span class="n">${counts[g] || 0}</span>
+      </button>`;
+    })
     .join("");
 }
 
 function render() {
   const list = document.getElementById("list");
+  const scrollTop = list.scrollTop;
   list.innerHTML = "";
   const visible = [];
   state.places.forEach((p) => {
@@ -148,6 +177,7 @@ function render() {
         <div class="name">${esc(p.name)}</div>
         <div class="meta">${esc(p.genres.join(" / "))}</div>
         <div class="meta">${esc(p.area)} ・ ${esc(p.videos[0].published)}${n}</div>
+        ${openBadge(p)}
       </div>`;
     li.addEventListener("click", () => {
       if (!map) return void window.open(gmapUrl(p), "_blank", "noopener");
@@ -158,7 +188,9 @@ function render() {
     p.li = li;
     list.appendChild(li);
   });
+  list.scrollTop = scrollTop;
   document.getElementById("count").textContent = visible.length;
+  renderChips();
 }
 
 document.getElementById("genres").addEventListener("click", (e) => {
@@ -166,19 +198,41 @@ document.getElementById("genres").addEventListener("click", (e) => {
   if (!chip) return;
   const g = chip.dataset.genre;
   state.selected.has(g) ? state.selected.delete(g) : state.selected.add(g);
-  renderChips();
   render();
 });
 
 document.getElementById("area").addEventListener("change", (e) => {
   state.area = e.target.value;
   render();
+  fitToVisible();
 });
+
+document.getElementById("open-now").addEventListener("change", (e) => {
+  state.openOnly = e.target.checked;
+  render();
+});
+
+// 営業中の表示を最新に保つ
+setInterval(render, 60 * 1000);
 
 document.getElementById("search").addEventListener("input", (e) => {
   state.query = e.target.value.trim().toLowerCase();
   render();
 });
+
+// 表示中のピンが収まるように地図を合わせる
+function fitToVisible() {
+  if (!map) return;
+  const visible = state.places.filter(matches);
+  if (!visible.length) return;
+  const bounds = new google.maps.LatLngBounds();
+  visible.forEach((p) => bounds.extend({ lat: p.lat, lng: p.lng }));
+  map.fitBounds(bounds, 40);
+  // ピンが1件だけ・近接している時に寄りすぎないようにする
+  google.maps.event.addListenerOnce(map, "idle", () => {
+    if (map.getZoom() > 16) map.setZoom(16);
+  });
+}
 
 function initMap() {
   map = new google.maps.Map(document.getElementById("map"), {
@@ -224,7 +278,6 @@ async function main() {
       .sort((a, b) => b[1] - a[1])
       .map(([a, n]) => `<option value="${esc(a)}">${esc(a)}（${n}）</option>`)
       .join("");
-  renderChips();
   render();
 
   // 地図が読めなくてもリストと「Googleマップで開く」は使えるようにする

@@ -13,6 +13,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from schedule import build_schedule
+
 ROOT = Path(__file__).resolve().parent.parent
 VIDEOS = ROOT / "data" / "videos.json"
 CACHE = ROOT / "data" / "geocode_cache.json"
@@ -261,6 +263,7 @@ def main():
         g.pop("_tabelog")
         g["genres"] = genres
         g["area"] = area_of(g.get("address"), g["videos"][0]["title"])
+        g["schedule"] = build_schedule(g.get("hours"), g.get("holiday"))
         places.append(g)
 
     CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
